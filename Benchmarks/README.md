@@ -20,22 +20,25 @@ swift package --scratch-path "$scratch" resolve
 grep -A5 '"decimalannex"' Package.resolved | grep revision
 ```
 
-Then export three timing runs and one run that counts allocations, and
-summarize them per operation:
+Then export a timing run and a run that counts allocations, and summarize
+them per operation:
 
 ```sh
 results=$(mktemp -d)
-for run in 1 2 3; do swift package --scratch-path "$scratch" --allow-writing-to-directory "$results" benchmark --format histogramPercentiles --path "$results/run$run"; done
+swift package --scratch-path "$scratch" --allow-writing-to-directory "$results" benchmark --format histogramPercentiles --path "$results/time"
 swift package --scratch-path "$scratch" --allow-writing-to-directory "$results" benchmark --metric mallocCountTotal --format histogramPercentiles --path "$results/malloc"
-python3 Scripts/summarize.py "$results/run1,$results/run2,$results/run3"
+python3 Scripts/summarize.py "$results/time"
 python3 Scripts/summarize.py "$results/malloc"
 ```
 
-The first summary gives median nanoseconds and instructions per operation,
-each the median of the three runs; the second gives mallocs per operation at
-the 90th percentile. This is how the [example results](#example-results) were
-produced. Malloc counters are left out of the timing runs because their hooks
-add to wall clock.
+The first summary gives median nanoseconds and instructions per operation; the
+second gives mallocs per operation at the 90th percentile. Malloc counters are
+left out of the timing run because their hooks add to wall clock.
+
+On a quiet machine, timing runs agree within a few percent. If a run looks
+off, for example because the machine was busy, export more runs and pass them
+separated by commas, as in `"$results/time,$results/time2"`; `summarize.py`
+then reports the median across them.
 
 `--filter` takes a regular expression that must match the whole benchmark name,
 for example `--filter 'Divide.*'`.
@@ -106,10 +109,10 @@ On Linux, instruction counts require access to hardware performance counters
 ## Example results
 
 Measured on an Apple M5 Max with macOS 27.3, Swift 6.4.4, and DecimalAnnex
-`bb4fad6` on 2026-12-21, as described under [Running](#running). Values
-differed by at most 8% between runs. `Foundation.Decimal` is considerably
-faster on macOS 27 than on earlier releases; for its wide column, see the
-operands it can’t represent under [Operands](#operands).
+`bb4fad6` on 2026-12-21, as described under [Running](#running), taking the
+median of three timing runs. `Foundation.Decimal` is considerably faster on
+macOS 27 than on earlier releases; for its wide column, see the operands it
+can’t represent under [Operands](#operands).
 
 | ns/op | Everyday | Wide | Foundation,<br>everyday | Foundation,<br>wide |
 |:---|---:|---:|---:|---:|
