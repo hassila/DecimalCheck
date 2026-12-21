@@ -2,18 +2,10 @@ import Benchmark
 import DecimalCore
 import Foundation
 
-/// A small seeded generator, so that every run with the same toolchain sees the
-/// same operands.
-struct SplitMix64: RandomNumberGenerator {
-  var state: UInt64
-  mutating func next() -> UInt64 {
-    state &+= 0x9E37_79B9_7F4A_7C15
-    var z = state
-    z = (z ^ (z &>> 30)) &* 0xBF58_476D_1CE4_E5B9
-    z = (z ^ (z &>> 27)) &* 0x94D0_49BB_1331_11EB
-    return z ^ (z &>> 31)
-  }
-}
+// MARK: - Parameters
+//
+// Values marked "assumed" are choices that the operand description in
+// DecimalAnnex's README leaves open; the others follow that description.
 
 /// The number of operands in a pool, large enough that branch predictors can't
 /// learn the sequence of operands.
@@ -26,6 +18,47 @@ let poolSize = 65536
 /// `batchSize` operations. Short iterations keep the median robust against
 /// preemption on machines that aren't otherwise idle.
 let batchSize = 4096
+
+/// The seeds of the generators for the everyday and wide pools.
+let everydaySeed: UInt64 = 0x00DE_C1A1
+let wideSeed: UInt64 = 0x0000_1DE5
+
+/// The coefficients of everyday amounts in cents (assumed, as in an earlier
+/// dataset described in xwu/DecimalAnnex#1): 0.01 through 30,000.00.
+let centsCoefficients = 1...3_000_000
+
+/// Everyday whole numbers (assumed).
+let wholeNumbers = 1...1_000_000
+
+/// The decimal places of everyday fractions of magnitude less than one.
+let fractionPlaces = 2...8
+
+/// The number of significand digits of wide operands.
+let wideDigits = 17...34
+
+/// The adjusted exponents of wide operands in 7/8 of draws.
+let wideAdjustedExponents = -6...16
+
+/// The adjusted exponents of wide operands in 7/64 of draws.
+let wideOutlyingAdjustedExponents = -24...64
+
+/// The quantum exponents of wide operands in the remaining 1/64 of draws.
+let wideQuantumExponents = -6176...6111
+
+// MARK: - Operands
+
+/// A small seeded generator, so that every run with the same toolchain sees the
+/// same operands.
+struct SplitMix64: RandomNumberGenerator {
+  var state: UInt64
+  mutating func next() -> UInt64 {
+    state &+= 0x9E37_79B9_7F4A_7C15
+    var z = state
+    z = (z ^ (z &>> 30)) &* 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z &>> 27)) &* 0x94D0_49BB_1331_11EB
+    return z ^ (z &>> 31)
+  }
+}
 
 @inline(always)
 func measure(_ benchmark: Benchmark, _ body: (Int) -> Void) {
@@ -44,20 +77,19 @@ func sign(_ rng: inout SplitMix64) -> String {
 }
 
 /// Returns an "everyday" operand: an amount in cents (50%), a whole number
-/// (25%), or a fraction of magnitude less than one with 2 to 8 decimal places
-/// (25%).
+/// (25%), or a fraction of magnitude less than one (25%).
 func everydayText(_ rng: inout SplitMix64) -> String {
   let coefficient: Int
   let exponent: Int
   switch Int.random(in: 0..<4, using: &rng) {
   case 0, 1:
-    coefficient = .random(in: 1...3_000_000, using: &rng)
+    coefficient = .random(in: centsCoefficients, using: &rng)
     exponent = -2
   case 2:
-    coefficient = .random(in: 1...1_000_000, using: &rng)
+    coefficient = .random(in: wholeNumbers, using: &rng)
     exponent = 0
   default:
-    let places = Int.random(in: 2...8, using: &rng)
+    let places = Int.random(in: fractionPlaces, using: &rng)
     var limit = 1
     for _ in 0..<places { limit *= 10 }
     coefficient = .random(in: 1..<limit, using: &rng)
@@ -66,13 +98,10 @@ func everydayText(_ rng: inout SplitMix64) -> String {
   return sign(&rng) + String(coefficient) + "E" + String(exponent)
 }
 
-/// Returns a "wide" operand: a value with 17 to 34 significand digits.
-///
-/// In 7/8 of draws, the adjusted exponent is from -6 through 16; in 7/64, it
-/// is from -24 through 64; and in 1/64, the quantum exponent is from -6176
-/// through 6111.
+/// Returns a "wide" operand, with an exponent drawn from one of three ranges
+/// in 7/8, 7/64, and 1/64 of draws.
 func wideText(_ rng: inout SplitMix64) -> String {
-  let digits = Int.random(in: 17...34, using: &rng)
+  let digits = Int.random(in: wideDigits, using: &rng)
   var coefficient = String(Int.random(in: 1..<10, using: &rng))
   for _ in 1..<digits {
     coefficient.append(String(Int.random(in: 0..<10, using: &rng)))
@@ -80,11 +109,14 @@ func wideText(_ rng: inout SplitMix64) -> String {
   let exponent: Int
   switch Int.random(in: 0..<64, using: &rng) {
   case 0..<56:
-    exponent = Int.random(in: -6...16, using: &rng) - (digits - 1)
+    exponent =
+      Int.random(in: wideAdjustedExponents, using: &rng) - (digits - 1)
   case 56..<63:
-    exponent = Int.random(in: -24...64, using: &rng) - (digits - 1)
+    exponent =
+      Int.random(in: wideOutlyingAdjustedExponents, using: &rng)
+      - (digits - 1)
   default:
-    exponent = Int.random(in: -6176...6111, using: &rng)
+    exponent = Int.random(in: wideQuantumExponents, using: &rng)
   }
   return sign(&rng) + coefficient + "E" + String(exponent)
 }
@@ -104,13 +136,15 @@ struct Pool {
 
 let benchmarks: @Sendable () -> Void = {
   let configuration = Benchmark.Configuration(
-    metrics: [.wallClock, .instructions, .mallocCountTotal],
+    // Malloc counters are left out because their hooks add to the wall clock;
+    // pass `--metric mallocCountTotal` to count allocations in a separate run.
+    metrics: [.wallClock, .instructions],
     timeUnits: .nanoseconds,
     units: [.instructions: .count],
     maxDuration: .seconds(2))
 
-  let everyday = Pool(seed: 0x00DE_C1A1, everydayText)
-  let wide = Pool(seed: 0x0000_1DE5, wideText)
+  let everyday = Pool(seed: everydaySeed, everydayText)
+  let wide = Pool(seed: wideSeed, wideText)
 
   // The cost of the loop and of passing an operand to `blackHole` alone.
   Benchmark("Loop overhead", configuration: configuration) { benchmark in

@@ -27,6 +27,13 @@ with the results:
 grep -A5 '"decimalannex"' Package.resolved | grep revision
 ```
 
+The default run measures wall clock and instructions. Malloc counters are off
+because their hooks add to wall clock; count allocations in a separate run:
+
+```sh
+swift package benchmark --metric mallocCountTotal
+```
+
 To compare two states of the library, store a baseline and compare against it:
 
 ```sh
@@ -51,10 +58,12 @@ copies of `a`. Binary operations use `a` and `b`, fused multiply-add computes
   +16; in 7/64, from −24 through +64; and in 1/64, the quantum exponent is
   sampled uniformly from −6176 through +6111.
 
-Choices the description leaves open (all draws uniform):
+Choices the description leaves open (all draws uniform), which are constants
+at the top of `DecimalBenchmarks.swift` along with the other parameters:
 
-* Cents have coefficients 1 through 3,000,000 (0.01 through 30,000.00);
-  whole numbers are 1 through 1,000,000.
+* Cents have coefficients 1 through 3,000,000 (0.01 through 30,000.00), as
+  in an earlier dataset described in xwu/DecimalAnnex#1; whole numbers are
+  1 through 1,000,000.
 * A fraction has `p` decimal places, 2 through 8, and a coefficient
   1 through 10^`p` − 1.
 * A wide significand has a leading digit 1 through 9 and remaining digits
