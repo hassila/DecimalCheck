@@ -58,3 +58,8 @@ specification conformance and represent deliberate implementation choices.
 
 The report also lists 3 malformed Cairo rows and 18 Intel `nextup` or `nextdown`
 rows with an extra operand as source errors.
+
+## Benchmarks
+
+[Benchmarks](Benchmarks/README.md) is a standalone package that measures
+`Decimal128` performance and compares it with `Foundation.Decimal`.
