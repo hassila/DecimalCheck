@@ -45,18 +45,34 @@ for example `--filter 'Divide.*'`.
 
 To compare two states of the library while working on it, point the package
 at a local checkout of DecimalAnnex and use the default build directory, so
-that only what changed is rebuilt. Export runs before and after the change,
-and pass both to `summarize.py`, which adds the change between them:
+that only what changed is rebuilt:
+
+```sh
+swift package edit DecimalAnnex --path /path/to/DecimalAnnex
+```
+
+For a quick loop, store a baseline and compare against it with the benchmark
+package itself, which reports values per batch of 4,096 operations:
+
+```sh
+swift package --allow-writing-to-package-directory benchmark baseline update before
+# ...change the library...
+swift package benchmark baseline compare before
+```
+
+For per-operation figures, export runs before and after the change and pass
+both to `summarize.py`, which adds the change between them:
 
 ```sh
 results=$(mktemp -d)
-swift package edit DecimalAnnex --path /path/to/DecimalAnnex
 swift package --allow-writing-to-directory "$results" benchmark --format histogramPercentiles --path "$results/before"
 # ...change the library...
 swift package --allow-writing-to-directory "$results" benchmark --format histogramPercentiles --path "$results/after"
 python3 Scripts/summarize.py "$results/before" "$results/after"
-swift package unedit DecimalAnnex
 ```
+
+When done, run `swift package unedit DecimalAnnex` to return to DecimalAnnex’s
+`main` branch.
 
 ## Operands
 
