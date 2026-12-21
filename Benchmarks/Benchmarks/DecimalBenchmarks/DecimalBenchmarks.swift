@@ -140,7 +140,7 @@ let benchmarks: @Sendable () -> Void = {
     // pass `--metric mallocCountTotal` to count allocations in a separate run.
     metrics: [.wallClock, .instructions],
     timeUnits: .nanoseconds,
-    units: [.instructions: .count],
+    units: [.instructions: .count, .mallocCountTotal: .count],
     maxDuration: .seconds(2))
 
   let everyday = Pool(seed: everydaySeed, everydayText)

@@ -89,8 +89,8 @@ copies of `a`. Binary operations use `a` and `b`, fused multiply-add computes
   +16; in 7/64, from −24 through +64; and in 1/64, the quantum exponent is
   sampled uniformly from −6176 through +6111.
 
-Choices the description leaves open (all draws uniform), which are constants
-at the top of `DecimalBenchmarks.swift` along with the other parameters:
+Choices the description leaves open (all draws uniform), with the ranges
+defined at the top of `DecimalBenchmarks.swift`:
 
 * Cents have coefficients 1 through 3,000,000 (0.01 through 30,000.00), as
   in an earlier dataset described in xwu/DecimalAnnex#1; whole numbers are
@@ -126,7 +126,7 @@ On Linux, instruction counts require access to hardware performance counters
 
 Measured on an Apple M5 Max with macOS 27.3, Swift 6.4.4, and DecimalAnnex
 `bb4fad6` on 2026-12-21, as described under [Running](#running). Each time is
-the p50 per operation of a timing run, and the median of three such runs.
+the median of three runs’ p50 nanoseconds per operation.
 `Foundation.Decimal` is considerably faster on macOS 27 than on earlier
 releases; for its wide column, see the operands it can’t represent under
 [Operands](#operands).
@@ -156,8 +156,8 @@ releases; for its wide column, see the operands it can’t represent under
 | Convert Double to decimal, shortest | 18.3 |
 | Loop overhead | 0.6 |
 
-Counted in a separate run with `--metric mallocCountTotal`, only these rows
-allocate:
+Counted in a separate run with `--metric mallocCountTotal`, these rows have
+nonzero mallocs per operation at p90; the others have none:
 
 | Operation | Mallocs/op (p90) |
 |:---|---:|

@@ -8,9 +8,9 @@ let package = Package(
     .macOS(.v26),
   ],
   dependencies: [
-    // The explicit trait list disables the default 'Macros' trait, which
-    // aren't benchmarked, and enables conversion to 'Foundation.Decimal' for
-    // the comparison rows.
+    // The explicit trait list disables the default 'Macros' trait, as the
+    // macro isn't benchmarked, and enables conversion to 'Foundation.Decimal'
+    // for the comparison rows.
     .package(
       url: "https://github.com/xwu/DecimalAnnex.git",
       branch: "main",

@@ -52,6 +52,9 @@ def load(directory):
             header = next(file)
             if metric == "wallClock" and "(ns)" not in header:
                 sys.exit("Expected wall clock in nanoseconds in %s" % path)
+            if metric != "wallClock" and re.search(r"\([KMGTP]\) \*$",
+                                                   header.strip()):
+                sys.exit("Expected unscaled counts in %s" % path)
             for line in file:
                 percentile, value = line.split("\t")
                 if percentile == percentiles[metric]:
@@ -66,7 +69,13 @@ def load(directory):
 
 def load_runs(runs):
     """Returns load() of each comma-separated directory, as medians."""
-    data = [load(directory) for directory in runs.split(",")]
+    directories = runs.split(",")
+    data = [load(directory) for directory in directories]
+    for directory, d in zip(directories[1:], data[1:]):
+        if ({(n, m) for n in d for m in d[n]}
+                != {(n, m) for n in data[0] for m in data[0][n]}):
+            sys.exit("%s and %s don't have the same benchmarks and metrics"
+                     % (directories[0], directory))
     results = {}
     for name in set().union(*data):
         for metric, _, _, _ in METRICS:
@@ -87,16 +96,21 @@ def cell(value, format):
 
 
 def change(before, after):
-    if not before or after is None:
+    if before is None or after is None:
         return "-"
+    if before == 0:
+        return "+0.0%" if after == 0 else "new"
     return "%+.1f%%" % (100 * (after / before - 1))
 
 
 def main(directories):
     data = [load_runs(runs) for runs in directories]
     labels = [run_label(runs) for runs in directories]
+    # The metrics exported in every directory given.
     metrics = [m for m in METRICS
-               if any(m[0] in row for d in data for row in d.values())]
+               if all(any(m[0] in row for row in d.values()) for d in data)]
+    if not metrics:
+        sys.exit("No metric exported in every directory given")
     header = ["Operation"]
     for label in labels:
         header += ["%s %s" % (title, label) for _, title, _, _ in metrics]
