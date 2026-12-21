@@ -109,12 +109,13 @@ On Linux, instruction counts require access to hardware performance counters
 ## Example results
 
 Measured on an Apple M5 Max with macOS 27.3, Swift 6.4.4, and DecimalAnnex
-`bb4fad6` on 2026-12-21, as described under [Running](#running), taking the
-median of three timing runs. `Foundation.Decimal` is considerably faster on
-macOS 27 than on earlier releases; for its wide column, see the operands it
-can’t represent under [Operands](#operands).
+`bb4fad6` on 2026-12-21, as described under [Running](#running). Each time is
+the p50 per operation of a timing run, and the median of three such runs.
+`Foundation.Decimal` is considerably faster on macOS 27 than on earlier
+releases; for its wide column, see the operands it can’t represent under
+[Operands](#operands).
 
-| ns/op | Everyday | Wide | Foundation,<br>everyday | Foundation,<br>wide |
+| ns/op (p50) | Everyday | Wide | Foundation,<br>everyday | Foundation,<br>wide |
 |:---|---:|---:|---:|---:|
 | Add | 2.1 | 12.4 | 96.8 | 179.7 |
 | Subtract | 2.1 | 12.6 | 100.1 | 183.4 |
@@ -127,7 +128,7 @@ can’t represent under [Operands](#operands).
 | Convert text to decimal | 11.8 | 26.0 | 169.2 | — |
 | Convert decimal to text | 13.1 | 52.6 | 318.5 | — |
 
-| ns/op | Everyday |
+| ns/op (p50) | Everyday |
 |:---|---:|
 | Equal | 1.4 |
 | Less than | 1.5 |
