@@ -8,15 +8,16 @@ or swift-syntax.
 
 ## Running
 
-As with DecimalCheck, resolve dependencies with a fresh scratch directory to
-use the latest commit on DecimalAnnex’s `main` branch, and note that commit:
+To benchmark the latest commit on DecimalAnnex’s `main` branch, resolve
+dependencies with a fresh scratch directory, as with DecimalCheck, so that no
+cached checkout of an older commit is used; note the commit benchmarked:
 
 ```sh
 cd Benchmarks
-scratch=$(mktemp -d) &&
-  rm -f Package.resolved &&
-  swift package --scratch-path "$scratch" resolve &&
-  grep -A5 '"decimalannex"' Package.resolved | grep revision
+scratch=$(mktemp -d)
+rm -f Package.resolved
+swift package --scratch-path "$scratch" resolve
+grep -A5 '"decimalannex"' Package.resolved | grep revision
 ```
 
 Then export three timing runs and one run that counts allocations, and
@@ -24,15 +25,8 @@ summarize them per operation:
 
 ```sh
 results=$(mktemp -d)
-for run in 1 2 3; do
-  swift package --scratch-path "$scratch" \
-    --allow-writing-to-directory "$results" benchmark \
-    --format histogramPercentiles --path "$results/run$run"
-done
-swift package --scratch-path "$scratch" \
-  --allow-writing-to-directory "$results" benchmark \
-  --metric mallocCountTotal \
-  --format histogramPercentiles --path "$results/malloc"
+for run in 1 2 3; do swift package --scratch-path "$scratch" --allow-writing-to-directory "$results" benchmark --format histogramPercentiles --path "$results/run$run"; done
+swift package --scratch-path "$scratch" --allow-writing-to-directory "$results" benchmark --metric mallocCountTotal --format histogramPercentiles --path "$results/malloc"
 python3 Scripts/summarize.py "$results/run1,$results/run2,$results/run3"
 python3 Scripts/summarize.py "$results/malloc"
 ```
@@ -46,16 +40,19 @@ add to wall clock.
 `--filter` takes a regular expression that must match the whole benchmark name,
 for example `--filter 'Divide.*'`.
 
-To compare two states of the library, point the package at a local checkout of
-DecimalAnnex, export runs before and after the change, and pass both to
-`summarize.py`, which adds the change between them:
+To compare two states of the library while working on it, point the package
+at a local checkout of DecimalAnnex and use the default build directory, so
+that only what changed is rebuilt. Export runs before and after the change,
+and pass both to `summarize.py`, which adds the change between them:
 
 ```sh
-swift package --scratch-path "$scratch" edit DecimalAnnex \
-  --path /path/to/DecimalAnnex
-# ...export runs to "$results/before", change the library, export to
-# "$results/after"...
+results=$(mktemp -d)
+swift package edit DecimalAnnex --path /path/to/DecimalAnnex
+swift package --allow-writing-to-directory "$results" benchmark --format histogramPercentiles --path "$results/before"
+# ...change the library...
+swift package --allow-writing-to-directory "$results" benchmark --format histogramPercentiles --path "$results/after"
 python3 Scripts/summarize.py "$results/before" "$results/after"
+swift package unedit DecimalAnnex
 ```
 
 ## Operands
