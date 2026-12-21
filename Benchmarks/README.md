@@ -98,3 +98,47 @@ rows.
 
 On Linux, instruction counts require access to hardware performance counters
 (`perf_event_paranoid`).
+
+## Example results
+
+Measured on an Apple M5 Max with macOS 27.3, Swift 6.4.4, and DecimalAnnex
+`bb4fad6` on 2026-12-21. Each value is the median of three runs, which
+differed by at most 8%. `Foundation.Decimal` is considerably faster on macOS 27
+than on earlier releases; for its wide column, see the operands it can’t
+represent under [Operands](#operands).
+
+| ns/op | Everyday | Wide | Foundation,<br>everyday | Foundation,<br>wide |
+|:---|---:|---:|---:|---:|
+| Add | 2.1 | 12.4 | 96.8 | 179.7 |
+| Subtract | 2.1 | 12.6 | 100.1 | 183.4 |
+| Multiply | 1.5 | 10.2 | 84.0 | 350.5 |
+| Divide | 7.4 | 14.9 | 243.0 | 379.7 |
+| Fused multiply-add | 3.0 | 30.8 | — | — |
+| Square root | 21.0 | 22.3 | — | — |
+| IEEE remainder | 2.5 | 15.1 | — | — |
+| Round to integer, ties away | 1.7 | 4.1 | 61.7 | 198.1 |
+| Convert text to decimal | 11.8 | 26.0 | 169.2 | — |
+| Convert decimal to text | 13.1 | 52.6 | 318.5 | — |
+
+| ns/op | Everyday |
+|:---|---:|
+| Equal | 1.4 |
+| Less than | 1.5 |
+| Quantize product to 0.01 | 3.7 |
+| Truncating remainder | 2.5 |
+| Convert decimal to Int | 6.9 |
+| Convert Int to decimal | 0.6 |
+| Convert decimal to Double | 6.0 |
+| Convert Double to decimal, shortest | 18.3 |
+| Loop overhead | 0.6 |
+
+Counted in a separate run with `--metric mallocCountTotal`, only these rows
+allocate:
+
+| Operation | Mallocs/op (p90) |
+|:---|---:|
+| Convert decimal to text (wide) | 1.00 |
+| Foundation subtract (wide) | 0.34 |
+| Foundation add (wide) | 0.34 |
+| Foundation divide (wide) | 0.13 |
+| Foundation multiply (wide) | 0.02 |

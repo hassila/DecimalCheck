@@ -1,5 +1,5 @@
-"""Summarize benchmark results as median nanoseconds and instructions per
-operation.
+"""Summarize benchmark results as median nanoseconds, instructions, and
+mallocs per operation, for the metrics that were exported.
 
 Each benchmark iteration processes a batch of operations (see `batchSize` in
 DecimalBenchmarks.swift), so the per-iteration values that
@@ -17,7 +17,10 @@ import re
 import sys
 
 BATCH_SIZE = 4096
-METRICS = ("wallClock", "instructions")
+# Exported metric, column label, and format of a per-operation value.
+METRICS = (("wallClock", "ns", "%.2f"),
+           ("instructions", "instructions", "%.0f"),
+           ("mallocCountTotal", "mallocs", "%.2f"))
 
 
 def load(directory):
@@ -32,7 +35,7 @@ def load(directory):
             r"(.+?)\.DecimalBenchmarks\.(.+)\.(\w+)\.histogram\.percentiles"
             r"\.tsv$",
             os.path.basename(path))
-        if not match or match.group(3) not in METRICS:
+        if not match or match.group(3) not in (m for m, _, _ in METRICS):
             continue
         # Exported file names have underscores in place of spaces.
         name = match.group(2).replace("_", " ")
@@ -69,11 +72,13 @@ def change(before, after):
 def main(directories):
     data = [load(directory) for directory in directories]
     labels = [os.path.basename(d.rstrip("/")) for d in directories]
+    metrics = [m for m in METRICS
+               if any(m[0] in row for d in data for row in d.values())]
     header = ["Operation"]
     for label in labels:
-        header += ["ns " + label, "instructions " + label]
+        header += ["%s %s" % (title, label) for _, title, _ in metrics]
     if len(data) == 2:
-        header += ["change in ns", "change in instructions"]
+        header += ["change in " + title for _, title, _ in metrics]
     print("| " + " | ".join(header) + " |")
     print("|---" + "|---:" * (len(header) - 1) + "|")
     names = sorted(set().union(*data),
@@ -82,10 +87,10 @@ def main(directories):
         rows = [d.get(name, {}) for d in data]
         cells = [name]
         for row in rows:
-            cells += [cell(row.get("wallClock"), "%.2f"),
-                      cell(row.get("instructions"), "%.0f")]
+            cells += [cell(row.get(m), format) for m, _, format in metrics]
         if len(rows) == 2:
-            cells += [change(rows[0].get(m), rows[1].get(m)) for m in METRICS]
+            cells += [change(rows[0].get(m), rows[1].get(m))
+                      for m, _, _ in metrics]
         print("| " + " | ".join(cells) + " |")
 
 
