@@ -9,38 +9,53 @@ or swift-syntax.
 ## Running
 
 As with DecimalCheck, resolve dependencies with a fresh scratch directory to
-use the latest commit on DecimalAnnex’s `main` branch:
+use the latest commit on DecimalAnnex’s `main` branch, and note that commit:
 
 ```sh
 cd Benchmarks
 scratch=$(mktemp -d) &&
   rm -f Package.resolved &&
   swift package --scratch-path "$scratch" resolve &&
-  swift package --scratch-path "$scratch" benchmark
+  grep -A5 '"decimalannex"' Package.resolved | grep revision
 ```
+
+Then export three timing runs and one run that counts allocations, and
+summarize them per operation:
+
+```sh
+results=$(mktemp -d)
+for run in 1 2 3; do
+  swift package --scratch-path "$scratch" \
+    --allow-writing-to-directory "$results" benchmark \
+    --format histogramPercentiles --path "$results/run$run"
+done
+swift package --scratch-path "$scratch" \
+  --allow-writing-to-directory "$results" benchmark \
+  --metric mallocCountTotal \
+  --format histogramPercentiles --path "$results/malloc"
+python3 Scripts/summarize.py "$results/run1,$results/run2,$results/run3"
+python3 Scripts/summarize.py "$results/malloc"
+```
+
+The first summary gives median nanoseconds and instructions per operation,
+each the median of the three runs; the second gives mallocs per operation at
+the 90th percentile. This is how the [example results](#example-results) were
+produced. Malloc counters are left out of the timing runs because their hooks
+add to wall clock.
 
 `--filter` takes a regular expression that must match the whole benchmark name,
-for example `--filter 'Divide.*'`. Record the DecimalAnnex commit benchmarked
-with the results:
+for example `--filter 'Divide.*'`.
+
+To compare two states of the library, point the package at a local checkout of
+DecimalAnnex, export runs before and after the change, and pass both to
+`summarize.py`, which adds the change between them:
 
 ```sh
-grep -A5 '"decimalannex"' Package.resolved | grep revision
-```
-
-The default run measures wall clock and instructions. Malloc counters are off
-because their hooks add to wall clock; count allocations in a separate run:
-
-```sh
-swift package benchmark --metric mallocCountTotal
-```
-
-To compare two states of the library, store a baseline and compare against it:
-
-```sh
-swift package --allow-writing-to-package-directory benchmark \
-  baseline update before
-# ...change the library...
-swift package benchmark baseline compare before
+swift package --scratch-path "$scratch" edit DecimalAnnex \
+  --path /path/to/DecimalAnnex
+# ...export runs to "$results/before", change the library, export to
+# "$results/after"...
+python3 Scripts/summarize.py "$results/before" "$results/after"
 ```
 
 ## Operands
@@ -81,16 +96,8 @@ divisors.
 ## Reading the results
 
 Each benchmark iteration processes the next 4,096 operands of the pool, so the
-reported wall clock and instruction counts are for **4,096 operations**.
-`Scripts/summarize.py` prints median nanoseconds and instructions per
-operation, and the change between two exports:
-
-```sh
-swift package --allow-writing-to-directory /tmp/results benchmark \
-  --format histogramPercentiles --path /tmp/results/before
-# ...change the library and export to /tmp/results/after...
-python3 Scripts/summarize.py /tmp/results/before /tmp/results/after
-```
+values that the benchmark package itself prints or exports are for
+**4,096 operations**; `summarize.py` divides them by 4,096.
 
 The `Loop overhead` row measures the loop and passing an operand to `blackHole`
 alone, as a rough reference for the measurement overhead included in the other
@@ -102,10 +109,10 @@ On Linux, instruction counts require access to hardware performance counters
 ## Example results
 
 Measured on an Apple M5 Max with macOS 27.3, Swift 6.4.4, and DecimalAnnex
-`bb4fad6` on 2026-12-21. Each value is the median of three runs, which
-differed by at most 8%. `Foundation.Decimal` is considerably faster on macOS 27
-than on earlier releases; for its wide column, see the operands it can’t
-represent under [Operands](#operands).
+`bb4fad6` on 2026-12-21, as described under [Running](#running). Values
+differed by at most 8% between runs. `Foundation.Decimal` is considerably
+faster on macOS 27 than on earlier releases; for its wide column, see the
+operands it can’t represent under [Operands](#operands).
 
 | ns/op | Everyday | Wide | Foundation,<br>everyday | Foundation,<br>wide |
 |:---|---:|---:|---:|---:|

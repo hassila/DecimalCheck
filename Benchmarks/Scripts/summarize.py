@@ -1,30 +1,34 @@
-"""Summarize benchmark results as median nanoseconds, instructions, and
-mallocs per operation, for the metrics that were exported.
+"""Summarize benchmark results per operation: median nanoseconds and
+instructions, and mallocs at the 90th percentile, for the metrics exported.
 
 Each benchmark iteration processes a batch of operations (see `batchSize` in
 DecimalBenchmarks.swift), so the per-iteration values that
 `swift package benchmark --format histogramPercentiles` exports are divided by
 the batch size.
 
-Usage: python3 Scripts/summarize.py DIRECTORY [DIRECTORY]
+Usage: python3 Scripts/summarize.py RUNS [RUNS]
 
-With two directories, the second column pair is compared with the first.
+RUNS is an export directory, or several separated by commas, in which case
+each value is the median across them. Given two RUNS, the second is compared
+with the first.
 """
 
 import glob
 import os
 import re
+import statistics
 import sys
 
 BATCH_SIZE = 4096
-# Exported metric, column label, and format of a per-operation value.
-METRICS = (("wallClock", "ns", "%.2f"),
-           ("instructions", "instructions", "%.0f"),
-           ("mallocCountTotal", "mallocs", "%.2f"))
+# Exported metric, column label, format of a per-operation value, and the
+# percentile reported.
+METRICS = (("wallClock", "ns", "%.2f", "50"),
+           ("instructions", "instructions", "%.0f", "50"),
+           ("mallocCountTotal", "mallocs p90", "%.2f", "90"))
 
 
 def load(directory):
-    """Returns {benchmark name: {metric: median value per operation}}."""
+    """Returns {benchmark name: {metric: value per operation}}."""
     pattern = os.path.join(directory, "*.histogram.percentiles.tsv")
     paths = glob.glob(pattern)
     if not paths:
@@ -35,7 +39,8 @@ def load(directory):
             r"(.+?)\.DecimalBenchmarks\.(.+)\.(\w+)\.histogram\.percentiles"
             r"\.tsv$",
             os.path.basename(path))
-        if not match or match.group(3) not in (m for m, _, _ in METRICS):
+        percentiles = {m: p for m, _, _, p in METRICS}
+        if not match or match.group(3) not in percentiles:
             continue
         # Exported file names have underscores in place of spaces.
         name = match.group(2).replace("_", " ")
@@ -49,14 +54,32 @@ def load(directory):
                 sys.exit("Expected wall clock in nanoseconds in %s" % path)
             for line in file:
                 percentile, value = line.split("\t")
-                if percentile == "50":
+                if percentile == percentiles[metric]:
                     results.setdefault(name, {})[metric] = (
                         int(value) / BATCH_SIZE)
         if metric not in results.get(name, {}):
-            sys.exit("No median in %s" % path)
+            sys.exit("No percentile %s in %s" % (percentiles[metric], path))
     if not results:
         sys.exit("No benchmark results in %s" % directory)
     return results
+
+
+def load_runs(runs):
+    """Returns load() of each comma-separated directory, as medians."""
+    data = [load(directory) for directory in runs.split(",")]
+    results = {}
+    for name in set().union(*data):
+        for metric, _, _, _ in METRICS:
+            values = [d[name][metric] for d in data
+                      if metric in d.get(name, {})]
+            if values:
+                results.setdefault(name, {})[metric] = (
+                    statistics.median(values))
+    return results
+
+
+def run_label(runs):
+    return "+".join(os.path.basename(d.rstrip("/")) for d in runs.split(","))
 
 
 def cell(value, format):
@@ -70,15 +93,15 @@ def change(before, after):
 
 
 def main(directories):
-    data = [load(directory) for directory in directories]
-    labels = [os.path.basename(d.rstrip("/")) for d in directories]
+    data = [load_runs(runs) for runs in directories]
+    labels = [run_label(runs) for runs in directories]
     metrics = [m for m in METRICS
                if any(m[0] in row for d in data for row in d.values())]
     header = ["Operation"]
     for label in labels:
-        header += ["%s %s" % (title, label) for _, title, _ in metrics]
+        header += ["%s %s" % (title, label) for _, title, _, _ in metrics]
     if len(data) == 2:
-        header += ["change in " + title for _, title, _ in metrics]
+        header += ["change in " + title for _, title, _, _ in metrics]
     print("| " + " | ".join(header) + " |")
     print("|---" + "|---:" * (len(header) - 1) + "|")
     names = sorted(set().union(*data),
@@ -87,10 +110,10 @@ def main(directories):
         rows = [d.get(name, {}) for d in data]
         cells = [name]
         for row in rows:
-            cells += [cell(row.get(m), format) for m, _, format in metrics]
+            cells += [cell(row.get(m), format) for m, _, format, _ in metrics]
         if len(rows) == 2:
             cells += [change(rows[0].get(m), rows[1].get(m))
-                      for m, _, _ in metrics]
+                      for m, _, _, _ in metrics]
         print("| " + " | ".join(cells) + " |")
 
 
