@@ -89,25 +89,25 @@ copies of `a`. Binary operations use `a` and `b`, fused multiply-add computes
   +16; in 7/64, from −24 through +64; and in 1/64, the quantum exponent is
   sampled uniformly from −6176 through +6111.
 
-Choices the description leaves open (all draws uniform), with the ranges
-defined at the top of `DecimalBenchmarks.swift`:
+The ranges that the description leaves open follow xwu’s harness
+(xwu/DecimalCheck#1) and are defined at the top of `DecimalBenchmarks.swift`;
+all draws are uniform:
 
-* Cents have coefficients 1 through 3,000,000 (0.01 through 30,000.00), as
-  in an earlier dataset described in xwu/DecimalAnnex#1; whole numbers are
-  1 through 1,000,000.
+* Cents have coefficients 1 through 1,000,000 (0.01 through 10,000.00).
+* Whole numbers are 1 through 100 in 7/8 of draws and 101 through 10,000 in
+  the remaining 1/8.
 * A fraction has `p` decimal places, 2 through 8, and a coefficient
   1 through 10^`p` − 1.
-* A wide significand has a leading digit 1 through 9 and remaining digits
+* A wide significand has first and last digits 1 through 9 and other digits
   0 through 9.
-* Each value is negative with probability 1/2; none is zero.
-* Values come from a SplitMix64 generator with fixed seeds, so every run with
-  the same Swift toolchain uses the same operands.
 
-`Foundation.Decimal` operands are converted from the same values with
-`Decimal(_:)`. In the wide pool, Foundation can’t represent all of the 1/64
-tail: 484 operands become NaN, 513 become zero, and 4 are rounded. So the wide
-Foundation rows differ in 1,989 of 65,536 operand pairs, including 513 zero
-divisors.
+Each value is negative with probability 1/2, and none is zero. Values come
+from a SplitMix64 generator with fixed seeds, so every run with the same Swift
+toolchain uses the same operands.
+
+The `Foundation.Decimal` rows use pools drawn the same way but keeping only
+values that `Decimal(exactly:)` accepts, because Foundation can’t represent
+much of the wide pool’s 1/64 tail.
 
 ## Reading the results
 
@@ -125,35 +125,33 @@ On Linux, instruction counts require access to hardware performance counters
 ## Example results
 
 Measured on an Apple M5 Max with macOS 27.3, Swift 6.4.4, and DecimalAnnex
-`bb4fad6` on 2026-12-21, as described under [Running](#running). Each time is
-the median of three runs’ p50 nanoseconds per operation.
-`Foundation.Decimal` is considerably faster on macOS 27 than on earlier
-releases; for its wide column, see the operands it can’t represent under
-[Operands](#operands).
+`bb4fad6` on 2026-12-22, as described under [Running](#running). Each time is
+the median of three runs’ p50 nanoseconds per operation. `Foundation.Decimal`
+is considerably faster on macOS 27 than on earlier releases.
 
 | ns/op (p50) | Everyday | Wide | Foundation,<br>everyday | Foundation,<br>wide |
 |:---|---:|---:|---:|---:|
-| Add | 2.1 | 12.4 | 96.8 | 179.7 |
-| Subtract | 2.1 | 12.6 | 100.1 | 183.4 |
-| Multiply | 1.5 | 10.2 | 84.0 | 350.5 |
-| Divide | 7.4 | 14.9 | 243.0 | 379.7 |
-| Fused multiply-add | 3.0 | 30.8 | — | — |
-| Square root | 21.0 | 22.3 | — | — |
+| Add | 2.1 | 12.4 | 96.7 | 185.5 |
+| Subtract | 2.1 | 12.4 | 100.4 | 188.1 |
+| Multiply | 1.7 | 10.2 | 81.5 | 363.7 |
+| Divide | 7.4 | 15.0 | 286.2 | 392.0 |
+| Fused multiply-add | 2.8 | 30.6 | — | — |
+| Square root | 19.5 | 22.0 | — | — |
 | IEEE remainder | 2.5 | 15.1 | — | — |
-| Round to integer, ties away | 1.7 | 4.1 | 61.7 | 198.1 |
-| Convert text to decimal | 11.8 | 26.0 | 169.2 | — |
-| Convert decimal to text | 13.1 | 52.6 | 318.5 | — |
+| Round to integer, ties away | 1.6 | 4.1 | 61.0 | 201.0 |
+| Convert text to decimal | 10.4 | 25.6 | 145.0 | — |
+| Convert decimal to text | 11.6 | 53.0 | 266.5 | — |
 
 | ns/op (p50) | Everyday |
 |:---|---:|
 | Equal | 1.4 |
 | Less than | 1.5 |
-| Quantize product to 0.01 | 3.7 |
+| Quantize product to 0.01 | 3.6 |
 | Truncating remainder | 2.5 |
-| Convert decimal to Int | 6.9 |
+| Convert decimal to Int | 6.8 |
 | Convert Int to decimal | 0.6 |
-| Convert decimal to Double | 6.0 |
-| Convert Double to decimal, shortest | 18.3 |
+| Convert decimal to Double | 5.9 |
+| Convert Double to decimal, shortest | 18.0 |
 | Loop overhead | 0.6 |
 
 Counted in a separate run with `--metric mallocCountTotal`, these rows have
@@ -162,7 +160,6 @@ nonzero mallocs per operation at p90; the others have none:
 | Operation | Mallocs/op (p90) |
 |:---|---:|
 | Convert decimal to text (wide) | 1.00 |
-| Foundation subtract (wide) | 0.34 |
 | Foundation add (wide) | 0.34 |
-| Foundation divide (wide) | 0.13 |
-| Foundation multiply (wide) | 0.02 |
+| Foundation subtract (wide) | 0.34 |
+| Foundation divide (wide) | 0.11 |

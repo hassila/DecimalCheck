@@ -4,8 +4,8 @@ import Foundation
 
 // MARK: - Parameters
 //
-// Values marked "assumed" are choices that the operand description in
-// DecimalAnnex's README leaves open; the others follow that description.
+// The operands follow the description in DecimalAnnex's README, with ranges
+// that it leaves open as given in xwu/DecimalCheck#1.
 
 /// The number of operands in a pool, large enough that branch predictors can't
 /// learn the sequence of operands.
@@ -23,12 +23,14 @@ let batchSize = 4096
 let everydaySeed: UInt64 = 0x00DE_C1A1
 let wideSeed: UInt64 = 0x0000_1DE5
 
-/// The coefficients of everyday amounts in cents (assumed, as in an earlier
-/// dataset described in xwu/DecimalAnnex#1): 0.01 through 30,000.00.
-let centsCoefficients = 1...3_000_000
+/// The coefficients of everyday amounts in cents: 0.01 through 10,000.00.
+let centsCoefficients = 1...1_000_000
 
-/// Everyday whole numbers (assumed).
-let wholeNumbers = 1...1_000_000
+/// Everyday whole numbers in 7/8 of draws.
+let wholeNumbers = 1...100
+
+/// Everyday whole numbers in the remaining 1/8 of draws.
+let largerWholeNumbers = 101...10_000
 
 /// The decimal places of everyday fractions of magnitude less than one.
 let fractionPlaces = 2...8
@@ -86,7 +88,9 @@ func everydayText(_ rng: inout SplitMix64) -> String {
     coefficient = .random(in: centsCoefficients, using: &rng)
     exponent = -2
   case 2:
-    coefficient = .random(in: wholeNumbers, using: &rng)
+    let range =
+      Int.random(in: 0..<8, using: &rng) < 7 ? wholeNumbers : largerWholeNumbers
+    coefficient = .random(in: range, using: &rng)
     exponent = 0
   default:
     let places = Int.random(in: fractionPlaces, using: &rng)
@@ -98,14 +102,16 @@ func everydayText(_ rng: inout SplitMix64) -> String {
   return sign(&rng) + String(coefficient) + "E" + String(exponent)
 }
 
-/// Returns a "wide" operand, with an exponent drawn from one of three ranges
-/// in 7/8, 7/64, and 1/64 of draws.
+/// Returns a "wide" operand, with nonzero first and last significand digits
+/// and an exponent drawn from one of three ranges in 7/8, 7/64, and 1/64 of
+/// draws.
 func wideText(_ rng: inout SplitMix64) -> String {
   let digits = Int.random(in: wideDigits, using: &rng)
   var coefficient = String(Int.random(in: 1..<10, using: &rng))
-  for _ in 1..<digits {
+  for _ in 1..<digits - 1 {
     coefficient.append(String(Int.random(in: 0..<10, using: &rng)))
   }
+  coefficient.append(String(Int.random(in: 1..<10, using: &rng)))
   let exponent: Int
   switch Int.random(in: 0..<64, using: &rng) {
   case 0..<56:
@@ -126,9 +132,21 @@ struct Pool {
   let b: [Decimal128]
   let c: [Decimal128]
 
-  init(seed: UInt64, _ make: (inout SplitMix64) -> String) {
+  /// Creates a pool of operands made by `make`, keeping only those for which
+  /// `isIncluded` is true.
+  init(
+    seed: UInt64,
+    _ make: (inout SplitMix64) -> String,
+    where isIncluded: (Decimal128) -> Bool = { _ in true }
+  ) {
     var rng = SplitMix64(state: seed)
-    a = (0..<poolSize).map { _ in Decimal128(make(&rng))! }
+    var a: [Decimal128] = []
+    a.reserveCapacity(poolSize)
+    while a.count < poolSize {
+      let value = Decimal128(make(&rng))!
+      if isIncluded(value) { a.append(value) }
+    }
+    self.a = a
     b = a.shuffled(using: &rng)
     c = a.shuffled(using: &rng)
   }
@@ -152,12 +170,19 @@ let benchmarks: @Sendable () -> Void = {
     measure(benchmark) { i in blackHole(a[i]) }
   }
 
-  for (suffix, pool) in [("", everyday), (" (wide)", wide)] {
+  let pools: [(String, Pool, UInt64, (inout SplitMix64) -> String)] = [
+    ("", everyday, everydaySeed, everydayText),
+    (" (wide)", wide, wideSeed, wideText),
+  ]
+  for (suffix, pool, seed, make) in pools {
     // Operands are prepared here, outside the closures, which are measured.
     let magnitudes = pool.a.map(\.magnitude)
     let text = pool.a.map(\.description)
-    let foundationA = pool.a.map(Decimal.init)
-    let foundationB = pool.b.map(Decimal.init)
+    // The `Foundation.Decimal` rows use a pool drawn the same way but keeping
+    // only values that it represents exactly.
+    let representable = Pool(seed: seed, make) { Decimal(exactly: $0) != nil }
+    let foundationA = representable.a.map { Decimal(exactly: $0)! }
+    let foundationB = representable.b.map { Decimal(exactly: $0)! }
 
     // The operations in DecimalAnnex's README tables.
     Benchmark("Add\(suffix)", configuration: configuration) { benchmark in
